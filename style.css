@@ -7,7 +7,7 @@ a:hover { color:var(--link); }
 .site-shell { width:min(980px,calc(100% - 40px)); margin:0 auto; }
 .site-header { position:relative; padding-top:72px; }
 .site-name { display:inline-block; margin:0; font-size:clamp(2rem,5vw,2.75rem); font-weight:650; letter-spacing:-.035em; line-height:1.1; text-decoration:none; }
-.contact-links { position:absolute; top:72px; right:0; display:flex; align-items:center; gap:8px; color:var(--muted); font-size:.94rem; text-align:right; }
+.contact-links { position:absolute; top:72px; right:0; display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; color:var(--muted); font-size:.94rem; text-align:right; }
 .site-nav { display:flex; gap:32px; margin-top:44px; border-bottom:1px solid var(--line); }
 .site-nav a { padding:0 0 14px; text-decoration:none; }
 .site-nav a[aria-current="page"] { border-bottom:2px solid var(--ink); font-weight:600; }
