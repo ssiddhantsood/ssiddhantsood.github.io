@@ -8,7 +8,8 @@ a:hover { color:var(--link); }
 .site-header { position:relative; padding-top:72px; }
 .site-name { display:inline-block; margin:0; font-size:clamp(2rem,5vw,2.75rem); font-weight:650; letter-spacing:-.035em; line-height:1.1; text-decoration:none; }
 .contact-links { position:absolute; top:72px; right:0; display:flex; flex-direction:column; align-items:flex-start; gap:2px; color:var(--muted); font-size:.94rem; text-align:left; }
-.contact-row { display:grid; grid-template-columns:64px 14px auto; }
+.contact-row { display:grid; grid-template-columns:72px 12px auto; column-gap:8px; align-items:baseline; }
+.contact-row > span:nth-child(2) { text-align:center; }
 .site-nav { display:flex; gap:32px; margin-top:44px; border-bottom:1px solid var(--line); }
 .site-nav a { padding:0 0 14px; text-decoration:none; }
 .site-nav a[aria-current="page"] { border-bottom:2px solid var(--ink); font-weight:600; }
