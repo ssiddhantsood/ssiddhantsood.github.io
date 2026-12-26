@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="index,follow">
+  <title>Braess’ Paradox in Oscillator Networks — Siddhant Sood</title>
+  <meta name="description" content="An analytical test for predicting when adding an edge makes a coupled oscillator network harder to synchronize.">
+  <link rel="canonical" href="https://siddhantsood.com/work/oscillator-networks/">
+  <link rel="stylesheet" href="../../style.css">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"Article","headline":"Braess’ Paradox in Oscillator Networks","description":"An analytical test for predicting when adding an edge makes a coupled oscillator network harder to synchronize.","author":{"@type":"Person","name":"Siddhant Sood","url":"https://siddhantsood.com/"},"datePublished":"2026-08-04","mainEntityOfPage":"https://siddhantsood.com/work/oscillator-networks/","citation":"https://arxiv.org/abs/2608.03594"}
+  </script>
+</head>
+<body>
+  <div class="site-shell">
+    <header class="site-header">
+      <a class="site-name" href="../../index.html">Siddhant Sood</a>
+      <div class="contact-links">
+        <a href="mailto:siddhantsood@gmail.com">siddhantsood@gmail.com</a>
+        <a href="https://github.com/ssiddhantsood">github/ssiddhantsood</a>
+        <a href="https://www.linkedin.com/in/siddhantsood1">linkedin/siddhantsood1</a>
+      </div>
+      <nav class="site-nav" aria-label="Primary navigation"><a href="../../index.html">Home</a><a href="../../research.html" aria-current="page">Research</a><a href="../../work.html">Work</a></nav>
+    </header>
+    <main class="project-page">
+      <h1>Braess’ paradox in oscillator networks</h1>
+      <p class="entry-links"><a href="https://arxiv.org/abs/2608.03594">arxiv/2608.03594</a><a href="https://megl.science.gmu.edu/">megl.science.gmu.edu</a></p>
+    <article class="project-article">
+      <p>We study synchronization in the Kuramoto model. For a fixed network, the phase-locked solution exists only when the coupling strength <em>K</em> is large enough. The smallest value that supports this solution is the critical coupling, <em>K</em><sub>c</sub>.</p>
+
+      <p>Adding an edge should usually lower that threshold. A Braess edge does the opposite: after the edge is added, the oscillators need stronger coupling to remain phase-locked.</p>
+
+      <p>To study a candidate edge between nodes <em>p</em> and <em>q</em>, we give it a weight <em>a</em>. At <em>a</em> = 0 the edge is absent, and at <em>a</em> = 1 it is fully present. We then continue the saddle-node where synchronization is lost and use the Implicit Function Theorem to differentiate <em>K</em><sub>c</sub> with respect to <em>a</em>.</p>
+
+      <p>The calculation gives an explicit formula for <em>K</em>′<sub>c</sub>(0). Once the critical eigenvector is oriented consistently, its sign is determined by the phase difference across the proposed edge and the difference between the corresponding entries of that eigenvector. When the phase difference has magnitude less than π, the edge is locally Braess precisely when those two orderings are opposite.</p>
+
+      <p>“Locally” matters here. The theorem tells us what happens as an edge begins to appear; it does not guarantee what happens at <em>a</em> = 1. We use the sign of <em>K</em>′<sub>c</sub>(0) as a predictor for the full edge and compare it with thresholds computed by numerical continuation.</p>
+
+      <p>We tested the predictor on Erdős–Rényi and planar random geometric networks. It was strongest for edges whose endpoint phases differed by less than π and whose predicted effect was not tiny. In one filtered set of 14-node random geometric networks, it classified more than 98% of the candidate edges correctly.</p>
+
+      <p>The mistakes were also informative. Some locally Braess edges stopped being Braess as their weight increased because the endpoint phases changed order. Most false negatives occurred when the relevant entries of the critical eigenvector crossed instead. Both are ways for the derivative to change sign between <em>a</em> = 0 and <em>a</em> = 1.</p>
+
+      <p>So the main result is a local, computable test for a global-looking question. It lets us screen candidate edges from the geometry of the existing synchronized state instead of recomputing the entire bifurcation for every possible modification.</p>
+
+    </article>
+    </main>
+  </div>
+</body>
+</html>
