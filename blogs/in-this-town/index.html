@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="index,follow">
+  <title>In This Town, Every Video Costs $0 — Siddhant Sood</title>
+  <meta name="description" content="A basic method for AI-generated media, and how to make it very fast.">
+  <link rel="canonical" href="https://siddhantsood.com/blogs/in-this-town/">
+  <link rel="stylesheet" href="../../style.css">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="In This Town, Every Video Costs $0">
+  <meta property="og:description" content="A basic method for AI-generated media, and how to make it very fast.">
+  <meta property="og:url" content="https://siddhantsood.com/blogs/in-this-town/">
+  <meta property="og:image" content="https://siddhantsood.com/blogs/in-this-town/before-after.jpg">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BlogPosting","headline":"In This Town, Every Video Costs $0","description":"A basic method for AI-generated media, and how to make it very fast.","author":{"@type":"Person","name":"Siddhant Sood","url":"https://siddhantsood.com/"},"datePublished":"2027-01-02","mainEntityOfPage":"https://siddhantsood.com/blogs/in-this-town/"}
+  </script>
+</head>
+<body>
+  <div class="site-shell">
+    <header class="site-header">
+      <a class="site-name" href="../../index.html">Siddhant Sood</a>
+      <div class="contact-links"><div class="contact-row"><span>email</span><span>—</span><a href="mailto:siddhantsood@gmail.com">siddhantsood@gmail.com</a></div><div class="contact-row"><span>x</span><span>—</span><a href="https://x.com/siddsood9">x.com/siddsood9</a></div><div class="contact-row"><span>github</span><span>—</span><a href="https://github.com/ssiddhantsood">github.com/ssiddhantsood</a></div><div class="contact-row"><span>linkedin</span><span>—</span><a href="https://www.linkedin.com/in/siddhantsood1">linkedin.com/in/siddhantsood1</a></div></div>
+      <nav class="site-nav" aria-label="Primary navigation"><a href="../../index.html">Home</a><a href="../../research.html">Research</a><a href="../../blogs.html" aria-current="page">Blogs</a><a href="../../work.html">Work</a></nav>
+    </header>
+    <main class="project-page">
+      <h1>In This Town, Every Video Costs $0</h1>
+      <p class="post-meta"><time datetime="2027-01-02">January 2, 2027</time></p>
+      <article class="project-article post">
+
+<p>In late 2026, "in this town" videos were all over TikTok, Instagram Reels and YouTube Shorts. Each one is a short Roblox-style animation that opens with a rule for an imaginary town, followed by a minute or so of that rule playing out. The best known, @larpniverse's "In this town, everybody goes out partying except me," passed 100 million views on TikTok in about a month, and plenty of others reached tens of millions.</p>
+
+<p>I wanted to know how cheaply videos like these could be made automatically. The obvious tool is a video generation model, and that turns out to be expensive.</p>
+
+<h2>What generated video costs</h2>
+
+<p>The cost comes from how much data a video contains. A 70-second vertical video at 1080×1920 and 30 frames per second is 2,100 frames. Each frame has about 2.1 million pixels, so the whole video holds roughly 4.4 billion pixel values. A video model compresses frames into a smaller latent representation and generates them in groups, but it still has to produce every part of every frame, and the bill grows with each second of output.</p>
+
+<p>Google's Gemini API makes this arithmetic explicit. Its Gemini Omni 1.2 Flash model bills <a href="https://aistudio.google.com/docs/pricing">8,688 tokens per second</a> of 1080p video at $12 per million tokens:</p>
+
+<pre><code>70 s × 8,688 tokens/s          = 608,160 tokens
+608,160 × $12 / 1,000,000      = $7.30 per video
+</code></pre>
+
+<p>At 720p the same video costs about $4.90. Google's Veo 3.1, at $0.40 per second with audio, would come to $28. Posting three videos a day with Omni Flash at 1080p works out to more than $650 a month.</p>
+
+<p>Those figures assume every generation is usable, which is optimistic. Omni Flash produces at most 15 seconds per clip, so one story takes at least five clips stitched together. Each clip is a fresh sample from the model. Reference images help, but a character's face, clothes or surroundings can still drift between clips, and text drawn into the scene is often wrong. If half the clips need to be redone, the cost rises by half as well.</p>
+
+<p>For comparison, the script for one of these videos takes a language model around 9,000 tokens in total. That is less than one-sixtieth of the tokens needed to generate the pixels. So I tried a different split: pay a model for the story, and draw the frames with ordinary code.</p>
+
+<p>Here is a video made that way. It took about two and a half minutes to render on a four-core CPU, with no GPU and no paid API calls.</p>
+
+<figure class="post-video">
+<video controls playsinline preload="metadata" width="720" height="1280" poster="poster.jpg" aria-label="Generated story video: In This Town, Someone Must Stay Awake or the Sun Won't Rise">
+<source src="night-watcher.mp4" type="video/mp4">
+<a href="night-watcher.mp4">Download the video</a>
+</video>
+</figure>
+
+
+<h2>What the video is made of</h2>
+
+<p>These videos follow a fairly strict format, which is what makes the approach practical.</p>
+
+<p>If you break one of these videos into parts, you get roughly the following:</p>
+
+<ul>
+<li>A story of about 250 words</li>
+<li>A single narrator speaking quickly</li>
+<li>Around 35 shots of about two seconds each</li>
+<li>Simple blocky characters in simple environments</li>
+<li>Captions, music and sound effects</li>
+</ul>
+
+<p>Only the first of these clearly needs a language model. Speech synthesis is available for free. The rest is work that game engines and audio software have done for decades.</p>
+
+<h2>The basic method</h2>
+
+<p>The pipeline runs in five steps. A model writes a script, a speech service reads it aloud, the timings of the spoken words determine when each shot happens, a 3D engine renders the frames, and ffmpeg combines the frames and audio into a video.</p>
+
+<h3>A script that describes shots</h3>
+
+<p>The interface between the model and the renderer is a plain text format. Each line holds one sentence of narration and a short description of what should be on screen.</p>
+
+<pre><code class="language-text">@street day
+In this town, every lie puts a *duck* on your head. || hook ; danny talk smug head=duck*3-4
+&quot;I never lie,&quot; Danny said. || mcu sfx=quack ; danny shrug nervous
+</code></pre>
+
+<p>The format says what happens and leaves out where things are. It never gives coordinates or camera positions. The engine decides where each character stands and how far back the camera should be. I think this division matters more than any other choice in the design. Language models are good at deciding what a scene is about and poor at placing objects in space, so the format only asks them for the first.</p>
+
+<p>The model chooses from a fixed library of 21 sets, 271 props, 90 actions and 71 effects. It first proposes eight premises and picks one, then writes the full script. A validator checks the result and sends it back once if something is wrong. In total this uses around 9,000 tokens, which costs a few cents.<sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup></p>
+
+<p>The list of valid names is parsed directly out of the engine's JavaScript source, so adding a prop to the engine also makes it available to the model.</p>
+
+<h3>Solving for the camera</h3>
+
+<p>Leaving geometry out of the script means the engine has to recover it. Every set is built around an empty stage at the origin, with scenery behind the characters and the camera in front. Characters are laid out outward from the center, and props are pushed aside until their bounding boxes stop overlapping.</p>
+
+<p>Framing is then expressed as a single number: the height <em>h</em> of the region that should be visible at the subject's depth. Each shot size supplies a default. To fit a group of width <em>w</em> into a frame with aspect ratio <em>a</em>, the engine needs <em>h</em> ≥ <em>w</em> / <em>a</em>, which is often the binding constraint in vertical video. For a tall object standing a distance <em>d</em> behind the subject, the visible region has already grown by <em>d</em> · tan(θ/2) in each direction, where θ is the vertical field of view, so that amount is subtracted from what is required. Once <em>h</em> is fixed, the camera distance follows from <em>h</em> / (2 tan(θ/2)).</p>
+
+<p>The remaining rules keep faces in the band between the counter at the top of the screen and the captions near the bottom. Camera moves are small offsets applied to this solved framing over the course of the shot.</p>
+
+<h3>Letting the audio lead</h3>
+
+<p>The narration is generated before any frames are drawn. The speech service returns the start and end time of every word along with the audio. Those times become the timeline for the whole video. Each cut lands 60 milliseconds before the first word of its line, and the captions, mouth movement and sound effects are placed from the same data.</p>
+
+<p>The words returned by the speech service do not always match the script. "20" may come back as "twenty," and punctuation is dropped. To reconcile them, both sides are reduced to strings of letters and digits, with each character on the audio side carrying a slice of its word's time interval. When the strings differ, a longest-matching-subsequence alignment pairs the characters they share, and any word left unmatched is given an even share of the gap between its neighbors.</p>
+
+<p>Pauses longer than about 0.14 seconds are then cut. Each cut is recorded as a pair of source and output times, which forms a piecewise mapping from the original timeline to the shortened one. Finally the track is sped up by a factor <em>s</em> between 1.2 and 1.45. Of that, 1 + 0.85(<em>s</em> − 1) comes from resampling, which raises pitch with tempo, and the remainder from time stretching, which preserves pitch. The same factor rescales every timestamp.</p>
+
+<h3>Generating the assets in code</h3>
+
+<p>There are no model files, textures or recordings in the project. Characters and buildings are assembled from simple shapes, faces and clothing are drawn onto a canvas at startup, and the music and sound effects are synthesized from sine waves and noise. Apart from two fonts, everything is source code, and the whole project is 1.6 MB.</p>
+
+<p>A set can contain thousands of separate boxes. When it is built, their transforms are baked into the vertex positions and boxes that share a material are merged into one mesh, with color stored per vertex. Each animation is a function from time to a handful of joint angles, mostly built from sine waves. On the audio side, filters are applied by multiplying in the frequency domain, and reverb is an FFT convolution with exponentially decaying noise.</p>
+
+<h3>Making every frame independent</h3>
+
+<p>The renderer is a function from a timestamp to an image. Anything that looks random, like falling rain or confetti, is computed from the timestamp and a seed. Because no frame depends on the one before it, the video can be split into pieces and rendered by several processes at once.</p>
+
+<p>The timeline is divided into chunks that preferably end on cuts, and each browser process pulls the next chunk from a shared queue. Chunks are encoded independently as H.264 segments that begin on a keyframe, so joining them at the end is a copy with no re-encoding.</p>
+
+<h2>Making it fast</h2>
+
+<p>The first version of this pipeline worked, but a 70-second video took about 13 minutes to render. At 30 frames per second that video has 2,100 frames, so each 10 milliseconds saved per frame saves 21 seconds overall. The changes below are in the order I made them.</p>
+
+<div class="post-table"><table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Frames per second</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Starting point</td>
+<td>2.8</td>
+</tr>
+<tr>
+<td>Switch the software renderer</td>
+<td>9.8</td>
+</tr>
+<tr>
+<td>Cheaper lighting and post-processing</td>
+<td>12.3</td>
+</tr>
+<tr>
+<td>Send raw frames to the encoder</td>
+<td>17.7</td>
+</tr>
+</tbody>
+</table></div>
+
+<h3>Changing the renderer</h3>
+
+<p>The engine runs in headless Chrome. Without a GPU, Chrome falls back to SwiftShader, a software renderer designed mainly for compatibility. Linux includes another one called llvmpipe, which compiles shaders into vectorized machine code. Two command-line flags, <code>--use-gl=angle --use-angle=gl</code>, were enough to switch to it. Drawing the scene went from about 160 milliseconds to about 20.<sup id="fnref:2"><a class="footnote-ref" href="#fn:2">2</a></sup></p>
+
+<h3>Finding where the time went</h3>
+
+<p>After that switch I measured each stage of a frame, averaged over six shots.</p>
+
+<div class="post-table"><table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Time per frame</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scene geometry and lighting</td>
+<td>23 ms</td>
+</tr>
+<tr>
+<td>Ambient occlusion, depth of field, bloom</td>
+<td>12 ms</td>
+</tr>
+<tr>
+<td>Tone mapping and color grading</td>
+<td>14 ms</td>
+</tr>
+<tr>
+<td>Copy to 2D canvas and composite</td>
+<td>32 ms</td>
+</tr>
+<tr>
+<td>JPEG encode</td>
+<td>13 ms</td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Moving the pixels out of WebGL cost about twice as much as rendering the scene.</p>
+
+<h3>Spending less on shading</h3>
+
+<p>Before changing any shaders I measured upper bounds. Turning off lighting on the scenery entirely saved under 4 milliseconds, and turning off shadow receiving saved 3. An 8-bit render target and a depth pre-pass each saved about 1, so I dropped both.</p>
+
+<p>Diffuse lighting from a directional light depends only on the surface normal <em>n</em> and the light direction <em>l</em>, through max(<em>n</em> · <em>l</em>, 0). On a flat face the normal is constant, so evaluating this per vertex and interpolating, known as Gouraud shading, is exact. The one term that varies across a face is the shadow. The vertex shader therefore outputs two colors, one for ambient light and one for direct sunlight, and the fragment shader does little more than this:</p>
+
+<pre><code class="language-glsl">vec3 c = vAmbient + vSun * shadowAt();
+c *= texture2D(map, vMapUv).rgb;
+</code></pre>
+
+<p><code>shadowAt</code> takes four samples from the shadow map. Because the sun is fixed within a shot, that map is only re-rendered every other frame.</p>
+
+<p>The larger gain came from post-processing. Ambient occlusion estimates how enclosed each pixel is by sampling nearby depths, and depth of field blurs pixels in proportion to their distance behind the focal plane. Both signals are low in frequency, so they run at one-third resolution in each dimension, which is one-ninth of the pixels. The sample offsets lie on a golden-angle spiral and are computed once on the CPU, which removes the trigonometry from the inner loop. Pixels that are in focus skip the blur altogether.</p>
+
+<p>Together these shading changes raised throughput from 9.8 to 12.3 frames per second.</p>
+
+<p>Some attempts did very little. Merging each character's body parts into single meshes cut the number of draw calls from 234 to 91 per frame and made almost no difference to speed on this machine. Reducing the quality of the glow effect saved less than half a millisecond and looked worse, so I reverted it.</p>
+
+<h3>Sending frames straight to the encoder</h3>
+
+<p>Originally every frame was copied to a 2D canvas, overlaid with captions, encoded as a JPEG, and then decoded by ffmpeg into YUV. The JPEG step existed only for transport.</p>
+
+<p>The replacement is one more full-screen shader. It upscales the frame, blends the caption layer over it and converts to BT.601 YCbCr in the I420 layout, which stores full-resolution brightness followed by two quarter-resolution color planes. WebGL can only read back RGBA pixels, so the shader renders into a target one quarter as wide and 1.5 times as tall as the video, and writes four consecutive bytes of the I420 buffer into each pixel:</p>
+
+<pre><code class="language-glsl">// The first rows hold brightness; the remaining rows hold color.
+float row = floor(gl_FragCoord.y), x = floor(gl_FragCoord.x) * 4.;
+if (row &lt; size.y) {
+  gl_FragColor = vec4(Y(px(vec2(x+0.5, row+0.5))), Y(px(vec2(x+1.5, row+0.5))),
+                      Y(px(vec2(x+2.5, row+0.5))), Y(px(vec2(x+3.5, row+0.5))));
+  return;
+}
+</code></pre>
+
+<p>The bytes read back are exactly what ffmpeg expects for <code>yuv420p</code> input, at 1.5 bytes per pixel compared with 4 for RGBA. To make this possible, full-screen effects such as sepia and vignettes moved into the grading shader, since the 2D canvas no longer has access to the image. The caption layer is summarized by a short key each frame and is redrawn and uploaded only when that key changes.</p>
+
+<p>This was the second largest improvement, taking throughput from 12.3 to 17.7 frames per second.</p>
+
+<h3>Smaller fixes</h3>
+
+<p>Profiling the audio code showed that over five seconds of mixing went to a single line that smoothed a volume curve. It was a moving average over 2,880 samples computed by direct convolution, which costs O(<em>nk</em>), or about nine billion operations for a full track. With a prefix sum <em>C</em>, any window average is (<em>C</em>[<em>i</em>+<em>k</em>] − <em>C</em>[<em>i</em>]) / <em>k</em>, which is O(<em>n</em>) and gives the same result. The full mix went from 6.7 seconds to 0.8. The mix now also runs in the background while frames render.</p>
+
+<p>The pipeline checks what hardware it is running on and adjusts. On a GPU it renders at full resolution. On a CPU it renders the 3D scene at two-thirds resolution, which is 44 percent of the pixels, and keeps the captions at full resolution, since blurry text is much more noticeable than a slightly soft background.</p>
+
+<h2>Results</h2>
+
+<p>The same 70-second video now renders in 2 minutes 19 seconds. On an M4 MacBook the renderer runs at around 50 frames per second at full quality. Across ten sampled frames, the average pixel differs from the original by about 2 parts in 255.</p>
+
+<figure>
+<img src="before-after.jpg" width="1236" height="573" loading="lazy" alt="Two pairs of nearly identical frames, each shown before and after optimization">
+<figcaption>The same frames before and after the optimizations.</figcaption>
+</figure>
+
+
+<p>This approach only works when the medium has enough structure to be described in advance. It would be a poor way to make photorealistic footage. But a lot of media has that structure, including explainer videos, product demos and simple animation. In those cases it seems worth asking which parts actually need a model before generating all of it.</p>
+
+<div class="footnote">
+<hr />
+
+<ol>
+<li id="fn:1">
+
+<p>About 6,500 input tokens and 2,200 output tokens. Models that reason before answering will use more.&#160;<a class="footnote-backref" href="#fnref:1" title="Jump back to footnote 1 in the text">&#8617;</a></p>
+</li>
+<li id="fn:2">
+
+<p>Chrome only exposes llvmpipe when a display is available, so on a server the pipeline starts a virtual one.&#160;<a class="footnote-backref" href="#fnref:2" title="Jump back to footnote 2 in the text">&#8617;</a></p>
+</li>
+</ol>
+</div>
+
+      </article>
+    </main>
+  </div>
+</body>
+</html>
