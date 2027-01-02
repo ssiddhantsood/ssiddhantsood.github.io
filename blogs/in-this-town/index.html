@@ -76,19 +76,35 @@ In this town, every lie puts a *duck* on your head. || hook ; danny talk smug he
 
 <p>The model chooses from a fixed library of 21 sets, 271 props, 90 actions and 71 effects. It first proposes eight premises and picks one, then writes the full script. A validator checks the result and sends it back once if something is wrong. In total this uses around 9,000 tokens, which costs a few cents.<sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup></p>
 
+<p>The list of valid names is parsed directly out of the engine's JavaScript source, so adding a prop to the engine also makes it available to the model.</p>
+
+<h3>Solving for the camera</h3>
+
+<p>Leaving geometry out of the script means the engine has to recover it. Every set is built around an empty stage at the origin, with scenery behind the characters and the camera in front. Characters are laid out outward from the center, and props are pushed aside until their bounding boxes stop overlapping.</p>
+
+<p>Framing is then expressed as a single number: the height <em>h</em> of the region that should be visible at the subject's depth. Each shot size supplies a default. To fit a group of width <em>w</em> into a frame with aspect ratio <em>a</em>, the engine needs <em>h</em> ≥ <em>w</em> / <em>a</em>, which is often the binding constraint in vertical video. For a tall object standing a distance <em>d</em> behind the subject, the visible region has already grown by <em>d</em> · tan(θ/2) in each direction, where θ is the vertical field of view, so that amount is subtracted from what is required. Once <em>h</em> is fixed, the camera distance follows from <em>h</em> / (2 tan(θ/2)).</p>
+
+<p>The remaining rules keep faces in the band between the counter at the top of the screen and the captions near the bottom. Camera moves are small offsets applied to this solved framing over the course of the shot.</p>
+
 <h3>Letting the audio lead</h3>
 
 <p>The narration is generated before any frames are drawn. The speech service returns the start and end time of every word along with the audio. Those times become the timeline for the whole video. Each cut lands 60 milliseconds before the first word of its line, and the captions, mouth movement and sound effects are placed from the same data.</p>
 
-<p>The audio itself gets two small edits. Long pauses are cut down, and the track is sped up by 20 to 45 percent. Most of that speedup comes from resampling, which raises the pitch along with the tempo and gives the narrator the sound typical of the genre.</p>
+<p>The words returned by the speech service do not always match the script. "20" may come back as "twenty," and punctuation is dropped. To reconcile them, both sides are reduced to strings of letters and digits, with each character on the audio side carrying a slice of its word's time interval. When the strings differ, a longest-matching-subsequence alignment pairs the characters they share, and any word left unmatched is given an even share of the gap between its neighbors.</p>
+
+<p>Pauses longer than about 0.14 seconds are then cut. Each cut is recorded as a pair of source and output times, which forms a piecewise mapping from the original timeline to the shortened one. Finally the track is sped up by a factor <em>s</em> between 1.2 and 1.45. Of that, 1 + 0.85(<em>s</em> − 1) comes from resampling, which raises pitch with tempo, and the remainder from time stretching, which preserves pitch. The same factor rescales every timestamp.</p>
 
 <h3>Generating the assets in code</h3>
 
 <p>There are no model files, textures or recordings in the project. Characters and buildings are assembled from simple shapes, faces and clothing are drawn onto a canvas at startup, and the music and sound effects are synthesized from sine waves and noise. Apart from two fonts, everything is source code, and the whole project is 1.6 MB.</p>
 
+<p>A set can contain thousands of separate boxes. When it is built, their transforms are baked into the vertex positions and boxes that share a material are merged into one mesh, with color stored per vertex. Each animation is a function from time to a handful of joint angles, mostly built from sine waves. On the audio side, filters are applied by multiplying in the frequency domain, and reverb is an FFT convolution with exponentially decaying noise.</p>
+
 <h3>Making every frame independent</h3>
 
 <p>The renderer is a function from a timestamp to an image. Anything that looks random, like falling rain or confetti, is computed from the timestamp and a seed. Because no frame depends on the one before it, the video can be split into pieces and rendered by several processes at once.</p>
+
+<p>The timeline is divided into chunks that preferably end on cuts, and each browser process pulls the next chunk from a shared queue. Chunks are encoded independently as H.264 segments that begin on a keyframe, so joining them at the end is a copy with no re-encoding.</p>
 
 <h2>Making it fast</h2>
 
@@ -127,31 +143,87 @@ In this town, every lie puts a *duck* on your head. || hook ; danny talk smug he
 
 <h3>Finding where the time went</h3>
 
-<p>After that switch I measured each stage of a frame. The scene took about 23 milliseconds. Copying the result onto a 2D canvas, drawing captions and encoding a JPEG took about 45. Moving the pixels around had become more expensive than producing them.</p>
+<p>After that switch I measured each stage of a frame, averaged over six shots.</p>
+
+<div class="post-table"><table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Time per frame</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scene geometry and lighting</td>
+<td>23 ms</td>
+</tr>
+<tr>
+<td>Ambient occlusion, depth of field, bloom</td>
+<td>12 ms</td>
+</tr>
+<tr>
+<td>Tone mapping and color grading</td>
+<td>14 ms</td>
+</tr>
+<tr>
+<td>Copy to 2D canvas and composite</td>
+<td>32 ms</td>
+</tr>
+<tr>
+<td>JPEG encode</td>
+<td>13 ms</td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Moving the pixels out of WebGL cost about twice as much as rendering the scene.</p>
 
 <h3>Spending less on shading</h3>
 
-<p>Most surfaces in these scenes are flat, and every point on a flat surface receives the same diffuse light. Computing that light once per corner, a technique known as Gouraud shading, gives nearly the same image for less work. The sun also stays fixed during a shot, so shadows are updated every other frame.</p>
+<p>Before changing any shaders I measured upper bounds. Turning off lighting on the scenery entirely saved under 4 milliseconds, and turning off shadow receiving saved 3. An 8-bit render target and a depth pre-pass each saved about 1, so I dropped both.</p>
 
-<p>Ambient occlusion and background blur are both soft, low-detail effects, so they are computed at one-third resolution. Together these shading changes raised throughput from 9.8 to 12.3 frames per second.</p>
+<p>Diffuse lighting from a directional light depends only on the surface normal <em>n</em> and the light direction <em>l</em>, through max(<em>n</em> · <em>l</em>, 0). On a flat face the normal is constant, so evaluating this per vertex and interpolating, known as Gouraud shading, is exact. The one term that varies across a face is the shadow. The vertex shader therefore outputs two colors, one for ambient light and one for direct sunlight, and the fragment shader does little more than this:</p>
+
+<pre><code class="language-glsl">vec3 c = vAmbient + vSun * shadowAt();
+c *= texture2D(map, vMapUv).rgb;
+</code></pre>
+
+<p><code>shadowAt</code> takes four samples from the shadow map. Because the sun is fixed within a shot, that map is only re-rendered every other frame.</p>
+
+<p>The larger gain came from post-processing. Ambient occlusion estimates how enclosed each pixel is by sampling nearby depths, and depth of field blurs pixels in proportion to their distance behind the focal plane. Both signals are low in frequency, so they run at one-third resolution in each dimension, which is one-ninth of the pixels. The sample offsets lie on a golden-angle spiral and are computed once on the CPU, which removes the trigonometry from the inner loop. Pixels that are in focus skip the blur altogether.</p>
+
+<p>Together these shading changes raised throughput from 9.8 to 12.3 frames per second.</p>
 
 <p>Some attempts did very little. Merging each character's body parts into single meshes cut the number of draw calls from 234 to 91 per frame and made almost no difference to speed on this machine. Reducing the quality of the glow effect saved less than half a millisecond and looked worse, so I reverted it.</p>
 
 <h3>Sending frames straight to the encoder</h3>
 
-<p>Originally every frame was encoded as a JPEG in the browser and decoded again by ffmpeg. The video encoder ultimately wants raw YUV pixels, so the final shader now produces exactly that. It scales the frame up, places the captions on top and converts the colors in one pass. The caption layer is only redrawn when the word on screen changes.</p>
+<p>Originally every frame was copied to a 2D canvas, overlaid with captions, encoded as a JPEG, and then decoded by ffmpeg into YUV. The JPEG step existed only for transport.</p>
+
+<p>The replacement is one more full-screen shader. It upscales the frame, blends the caption layer over it and converts to BT.601 YCbCr in the I420 layout, which stores full-resolution brightness followed by two quarter-resolution color planes. WebGL can only read back RGBA pixels, so the shader renders into a target one quarter as wide and 1.5 times as tall as the video, and writes four consecutive bytes of the I420 buffer into each pixel:</p>
+
+<pre><code class="language-glsl">// The first rows hold brightness; the remaining rows hold color.
+float row = floor(gl_FragCoord.y), x = floor(gl_FragCoord.x) * 4.;
+if (row &lt; size.y) {
+  gl_FragColor = vec4(Y(px(vec2(x+0.5, row+0.5))), Y(px(vec2(x+1.5, row+0.5))),
+                      Y(px(vec2(x+2.5, row+0.5))), Y(px(vec2(x+3.5, row+0.5))));
+  return;
+}
+</code></pre>
+
+<p>The bytes read back are exactly what ffmpeg expects for <code>yuv420p</code> input, at 1.5 bytes per pixel compared with 4 for RGBA. To make this possible, full-screen effects such as sepia and vignettes moved into the grading shader, since the 2D canvas no longer has access to the image. The caption layer is summarized by a short key each frame and is redrawn and uploaded only when that key changes.</p>
 
 <p>This was the second largest improvement, taking throughput from 12.3 to 17.7 frames per second.</p>
 
 <h3>Smaller fixes</h3>
 
-<p>Profiling the audio code showed that over five seconds of mixing went to a single line that smoothed a volume curve. Replacing it with a running sum brought the full mix from 6.7 seconds to 0.8. The mix now also runs in the background while frames render.</p>
+<p>Profiling the audio code showed that over five seconds of mixing went to a single line that smoothed a volume curve. It was a moving average over 2,880 samples computed by direct convolution, which costs O(<em>nk</em>), or about nine billion operations for a full track. With a prefix sum <em>C</em>, any window average is (<em>C</em>[<em>i</em>+<em>k</em>] − <em>C</em>[<em>i</em>]) / <em>k</em>, which is O(<em>n</em>) and gives the same result. The full mix went from 6.7 seconds to 0.8. The mix now also runs in the background while frames render.</p>
 
-<p>The pipeline checks what hardware it is running on and adjusts. On a GPU it renders at full resolution. On a CPU it renders the 3D scene at two-thirds resolution and keeps the captions at full resolution, since blurry text is much more noticeable than a slightly soft background.</p>
+<p>The pipeline checks what hardware it is running on and adjusts. On a GPU it renders at full resolution. On a CPU it renders the 3D scene at two-thirds resolution, which is 44 percent of the pixels, and keeps the captions at full resolution, since blurry text is much more noticeable than a slightly soft background.</p>
 
 <h2>Results</h2>
 
-<p>The same 70-second video now renders in 2 minutes 19 seconds. On an M4 MacBook the renderer runs at around 50 frames per second at full quality. The output looks almost identical to the original.</p>
+<p>The same 70-second video now renders in 2 minutes 19 seconds. On an M4 MacBook the renderer runs at around 50 frames per second at full quality. Across ten sampled frames, the average pixel differs from the original by about 2 parts in 255.</p>
 
 <figure>
 <img src="before-after.jpg" width="1236" height="573" loading="lazy" alt="Two pairs of nearly identical frames, each shown before and after optimization">
