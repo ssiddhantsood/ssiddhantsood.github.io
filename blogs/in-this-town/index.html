@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="index,follow">
   <title>In This Town, Every Video Costs $0 — Siddhant Sood</title>
-  <meta name="description" content="How I built a generator for Roblox-style story videos that runs on four CPU cores, and how rendering got about five times faster.">
+  <meta name="description" content="A basic method for AI-generated media, and how to make it very fast.">
   <link rel="canonical" href="https://siddhantsood.com/blogs/in-this-town/">
   <link rel="stylesheet" href="../../style.css">
   <meta property="og:type" content="article">
   <meta property="og:title" content="In This Town, Every Video Costs $0">
-  <meta property="og:description" content="How I built a generator for Roblox-style story videos that runs on four CPU cores, and how rendering got about five times faster.">
+  <meta property="og:description" content="A basic method for AI-generated media, and how to make it very fast.">
   <meta property="og:url" content="https://siddhantsood.com/blogs/in-this-town/">
   <meta property="og:image" content="https://siddhantsood.com/blogs/in-this-town/before-after.jpg">
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"BlogPosting","headline":"In This Town, Every Video Costs $0","description":"How I built a generator for Roblox-style story videos that runs on four CPU cores, and how rendering got about five times faster.","author":{"@type":"Person","name":"Siddhant Sood","url":"https://siddhantsood.com/"},"datePublished":"2027-01-02","mainEntityOfPage":"https://siddhantsood.com/blogs/in-this-town/"}
+  {"@context":"https://schema.org","@type":"BlogPosting","headline":"In This Town, Every Video Costs $0","description":"A basic method for AI-generated media, and how to make it very fast.","author":{"@type":"Person","name":"Siddhant Sood","url":"https://siddhantsood.com/"},"datePublished":"2027-01-02","mainEntityOfPage":"https://siddhantsood.com/blogs/in-this-town/"}
   </script>
 </head>
 <body>
@@ -27,147 +27,77 @@
     <main class="project-page">
       <h1>In This Town, Every Video Costs $0</h1>
       <p class="post-meta"><time datetime="2027-01-02">January 2, 2027</time></p>
-      <p class="post-lede">How I built a machine that makes Roblox-style story videos on four CPU cores, and why the biggest speedup was two Chrome flags.</p>
       <article class="project-article post">
 
-<p>If you've spent any time on short-form video lately, you've met them. A blocky kid stares into the camera. A sped-up voice says, "In this town, every lie puts a duck on your head." Seventy seconds later you've learned that the mayor has nine hundred ducks and you feel something you can't quite name.</p>
+<p>Suppose you want to make a short animated video automatically. The usual approach today is to describe the video to a generative model and let it produce the frames. This works surprisingly well, but it is expensive, and it spends the same effort on every frame whether or not anything in that frame is hard to draw.</p>
 
-<p>I wanted to know what it would take to generate these automatically, and how close to free I could get. The answer turned out to be about $0 in API fees and 2 minutes 19 seconds of compute on a 4-core virtual machine with no GPU. This is how it works.</p>
+<p>For many kinds of video, most of the work is not hard. I wanted to see how far a simpler method could go: use a model only for the parts that need one, and produce everything else with ordinary code. This post describes that method and then how I made it fast.</p>
 
-<p>Here is one of the videos it made, in full:</p>
+<p>Here is a video made this way. It took about two and a half minutes to render on a four-core CPU, with no GPU and no paid API calls.</p>
 
 <figure class="post-video">
 <video controls playsinline preload="metadata" width="720" height="1280" poster="poster.jpg" aria-label="Generated story video: In This Town, Someone Must Stay Awake or the Sun Won't Rise">
 <source src="night-watcher.mp4" type="video/mp4">
 <a href="night-watcher.mp4">Download the video</a>
 </video>
-<figcaption>“In This Town, Someone Must Stay Awake or the Sun Won’t Rise,” 70 seconds, rendered on four CPU cores.</figcaption>
 </figure>
 
 
-<h2>Step one: don't generate video</h2>
+<h2>What the video is made of</h2>
 
-<p>The obvious approach in this era is to hand a prompt to a video model. That model will then spend a heroic amount of GPU time rediscovering, frame by frame, that a person made of six boxes has six boxes.</p>
+<p>I chose the Roblox-style story videos that are common on short-form feeds. They follow a fairly strict format. A narrator states an impossible rule, such as "In this town, someone must stay awake all night," and the next minute plays out its consequences.</p>
 
-<p>So I started from what one of these videos actually contains:</p>
+<p>If you break one of these videos into parts, you get roughly the following:</p>
 
-<ol>
-<li>About 250 words of narration.</li>
-<li>About 35 shots, each roughly two seconds long.</li>
-<li>People made of boxes, in a town made of boxes.</li>
-<li>One caption word at a time, some music, and a well-timed <em>bonk</em>.</li>
-</ol>
+<ul>
+<li>A story of about 250 words</li>
+<li>A single narrator speaking quickly</li>
+<li>Around 35 shots of about two seconds each</li>
+<li>Simple blocky characters in simple environments</li>
+<li>Captions, music and sound effects</li>
+</ul>
 
-<p>Almost none of that needs a neural network. Item 3 is a solved problem. It's called a game engine. The only part that genuinely benefits from a model is the writing, and text is the cheapest thing models make.</p>
+<p>Only the first of these clearly needs a language model. Speech synthesis is available for free. The rest is work that game engines and audio software have done for decades.</p>
 
-<h2>A screenplay for robots</h2>
+<h2>The basic method</h2>
 
-<p>Every video starts as a plain text file. One line is one sentence and one shot:</p>
+<p>The pipeline runs in five steps. A model writes a script, a speech service reads it aloud, the timings of the spoken words determine when each shot happens, a 3D engine renders the frames, and ffmpeg combines the frames and audio into a video.</p>
+
+<h3>A script that describes shots</h3>
+
+<p>The interface between the model and the renderer is a plain text format. Each line holds one sentence of narration and a short description of what should be on screen.</p>
 
 <pre><code class="language-text">@street day
 In this town, every lie puts a *duck* on your head. || hook ; danny talk smug head=duck*3-4
 &quot;I never lie,&quot; Danny said. || mcu sfx=quack ; danny shrug nervous
 </code></pre>
 
-<p>Left of the <code>||</code> is what gets said. Right of it is what gets shown. <code>head=duck*3-4</code> means Danny starts the shot with three ducks on his head and ends it with four. I have written a formal grammar in which this is a valid expression.</p>
+<p>The format says what happens and leaves out where things are. It never gives coordinates or camera positions. The engine decides where each character stands and how far back the camera should be. I think this division matters more than any other choice in the design. Language models are good at deciding what a scene is about and poor at placing objects in space, so the format only asks them for the first.</p>
 
-<p>The format is deliberately vague about geometry. Nobody specifies coordinates. The engine decides where Danny stands, how far back the camera goes, and how to keep his ducks below the scoreboard and his chin above the captions. That vagueness matters, because language models are decent directors and terrible at coordinates.</p>
+<p>The model chooses from a fixed library of 21 sets, 271 props, 90 actions and 71 effects. It first proposes eight premises and picks one, then writes the full script. A validator checks the result and sends it back once if something is wrong. In total this uses around 9,000 tokens, which costs a few cents.<sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup></p>
 
-<p>When an LLM writes a script, it gets the engine's entire vocabulary up front: 21 sets, 271 props, 90 actions, 71 effects. A first, cheap call brainstorms eight premises and picks one. A second call writes the script. A validator checks it, and if the model invented a prop called <code>existentialdread</code>, it gets one chance to fix that. The whole thing costs a few cents, or nothing if you point it at a local model.</p>
+<h3>Letting the audio lead</h3>
 
-<h2>The voice is in charge</h2>
+<p>The narration is generated before any frames are drawn. The speech service returns the start and end time of every word along with the audio. Those times become the timeline for the whole video. Each cut lands 60 milliseconds before the first word of its line, and the captions, mouth movement and sound effects are placed from the same data.</p>
 
-<p>Most animation pipelines animate first and add sound later. This one does the reverse, because in short-form video the narration <em>is</em> the timeline.</p>
+<p>The audio itself gets two small edits. Long pauses are cut down, and the track is sped up by 20 to 45 percent. Most of that speedup comes from resampling, which raises the pitch along with the tempo and gives the narrator the sound typical of the genre.</p>
 
-<p>The full script goes to a text-to-speech service in one request, which returns audio plus a timestamp for every word. Those timestamps rarely line up perfectly with the script. You write "20" and the service says "twenty." So the aligner flattens both into streams of characters, matches them, and interpolates whatever's left over.</p>
+<h3>Generating the assets in code</h3>
 
-<p>Then the audio gets the genre treatment. Pauses longer than 0.14 seconds are cut, and the track is sped up toward 3.7 words per second. Most of that speedup comes from plain resampling, which raises the pitch along with the tempo. That's the sound. The entire emotional register of the genre is, to a first approximation, <code>asetrate</code>.</p>
+<p>There are no model files, textures or recordings in the project. Characters and buildings are assembled from simple shapes, faces and clothing are drawn onto a canvas at startup, and the music and sound effects are synthesized from sine waves and noise. Apart from two fonts, everything is source code, and the whole project is 1.6 MB.</p>
 
-<p>Every cut lands 60 milliseconds before its first word. Captions, lip flaps and sound effects all hang off the same timestamps.</p>
+<h3>Making every frame independent</h3>
 
-<h2>Everything is made of math</h2>
+<p>The renderer is a function from a timestamp to an image. Anything that looks random, like falling rain or confetti, is computed from the timestamp and a seed. Because no frame depends on the one before it, the video can be split into pieces and rendered by several processes at once.</p>
 
-<p>The whole project is 1.6 MB. The only binary assets in it are two fonts.</p>
+<h2>Making it fast</h2>
 
-<p>Houses are boxes. Trees are cylinders with slightly more ambition. Bricks, grass, hoodies and forty facial expressions are drawn onto canvases at startup. The dragon is a function.</p>
-
-<p>The soundtrack works the same way. Ten music styles and 64 sound effects are synthesized in NumPy from sine waves, noise and filters. A duck's quack is a few lines of arithmetic. So is thunder. So is a choir, in the loosest possible sense of the word "choir."</p>
-
-<h2>Time is a function argument</h2>
-
-<p>The most useful decision in the engine is that <code>renderFrame(t)</code> has no memory. Give it a timestamp and it draws that instant. Raindrops, confetti and blinking are all computed from <code>t</code> and a per-shot random seed.</p>
-
-<p>This means I can cut a video into a dozen chunks, hand them to several headless Chrome instances in whatever order they ask, encode each chunk separately, and glue the results together. Nobody has to simulate the first thirty seconds to draw second thirty-one.</p>
-
-<h2>Then I looked at the clock</h2>
-
-<p>The first version worked. It also took about 13 minutes to render 70 seconds of video on a CPU-only machine. That's 2.8 frames per second. At that rate, a feature film about ducks would take around sixteen hours.</p>
-
-<p>A 70-second video is 2,100 frames, so every 10 milliseconds I shave off a frame saves 21 seconds. I went hunting.</p>
-
-<h3>The four-times speedup hiding in a flag</h3>
-
-<p>When headless Chrome has no GPU, it falls back to SwiftShader, a software renderer built for compatibility. On my scenes it spent 162 ms just drawing geometry.</p>
-
-<p>Linux ships another software renderer, Mesa's llvmpipe, which compiles shaders to vectorized machine code with LLVM. Chrome will use it if you ask with <code>--use-gl=angle --use-angle=gl</code>. Same scene, same CPU: 21 ms. End-to-end throughput went from 2.8 to 9.8 fps. I tried the EGL and Vulkan flags too, and both quietly handed me SwiftShader again.</p>
-
-<p>There's a catch worthy of the genre. Chrome only offers llvmpipe if an X display exists. On a headless server, the pipeline now starts an invisible 640×480 monitor that nobody will ever look at, so that the browser feels comfortable drawing faster.</p>
-
-<h3>Stop taking photos of your own video</h3>
-
-<p>The original export path was this: render a frame, copy it to a canvas, draw captions, JPEG-encode it, send the JPEG to Python, and have ffmpeg decode the JPEG and convert it to YUV.</p>
-
-<p>ffmpeg wanted raw YUV the whole time. Now one last shader upscales the frame, lays the captions on top, and packs the pixels into I420, the exact byte layout the encoder eats. WebGL can only hand back RGBA pixels, so the shader smuggles four brightness values out in each one. The caption layer is redrawn only when the word changes, and full-screen effects like sepia flashbacks moved into the shader too.</p>
-
-<p>That took throughput from 12.3 to 17.7 fps.</p>
-
-<h3>Lighting from 1971</h3>
-
-<p>A wall is flat. Every pixel on a flat wall receives the same diffuse light, so computing it per pixel is busywork. In the low-cost mode, scenery lighting is calculated once per corner and blended across the face. This is Gouraud shading, published in 1971, and on a world made of boxes it looks essentially identical.</p>
-
-<p>A few more corners got cut where eyes don't look:</p>
-
-<ul>
-<li>Shadows refresh every other frame. The sun doesn't move during a two-second shot.</li>
-<li>Ambient occlusion and background blur are computed at one-third resolution. Blurry things are very forgiving about resolution.</li>
-<li>Pixels that are in focus skip the blur loop entirely.</li>
-<li>When a shot is fully black, the 3D scene isn't rendered. Previously it was.</li>
-</ul>
-
-<p>Not every cut survived. Trimming one level off the bloom saved less than half a millisecond and made the night lights look stingy, so I put it back.</p>
-
-<h3>One outfit, one texture</h3>
-
-<p>Each character's torso used to be drawn face by face, with separate pieces for the hood, drawstrings and shoelaces. Now a whole outfit is packed into a single texture and each limb is one mesh. Rain went from 260 individual objects to one instanced draw. Average draw calls per frame dropped from 234 to 91.</p>
-
-<p>In the interest of honesty: on this CPU, that barely moved the needle. The scene was already cheap by then. It's the kind of optimization that pays off on other hardware and makes a great sentence in a blog post.</p>
-
-<h3>The five-second smoothing bug</h3>
-
-<p>While profiling, I found that mixing the audio took 7 seconds, and more than 5 of those were one line. To fade the music in and out smoothly, the code averaged a gain curve over a 2,880-sample window by multiplying every sample by every tap. That's about nine billion operations to turn a volume knob.</p>
-
-<p>A running sum gives the identical answer in one pass. The full mix now takes under a second, and it runs in the background while frames render.</p>
-
-<h2>Know your hardware</h2>
-
-<p>None of these settings is right everywhere. On first launch the pipeline asks Chrome what it's actually running on.</p>
-
-<ul>
-<li><strong>A real GPU:</strong> full resolution, multisample anti-aliasing, and the hardware video encoder if one passes a quick test.</li>
-<li><strong>CPU with llvmpipe:</strong> two-thirds resolution for the 3D scene and the cheaper lighting.</li>
-<li><strong>CPU with only SwiftShader:</strong> half resolution at 24 fps.</li>
-</ul>
-
-<p>More browsers isn't always better, either. On an M4 Mac, two of them beat four, because they were all fighting over the same GPU.</p>
-
-<p>Captions are always drawn at full resolution. Viewers forgive a slightly soft tree. They do not forgive soft text.</p>
-
-<h2>The receipt</h2>
+<p>The first version of this pipeline worked, but a 70-second video took about 13 minutes to render. At 30 frames per second that video has 2,100 frames, so each 10 milliseconds saved per frame saves 21 seconds overall. The changes below are in the order I made them.</p>
 
 <div class="post-table"><table>
 <thead>
 <tr>
-<th>Change</th>
+<th>Stage</th>
 <th>Frames per second</th>
 </tr>
 </thead>
@@ -177,21 +107,51 @@ In this town, every lie puts a *duck* on your head. || hook ; danny talk smug he
 <td>2.8</td>
 </tr>
 <tr>
-<td>Switch to llvmpipe</td>
+<td>Switch the software renderer</td>
 <td>9.8</td>
 </tr>
 <tr>
-<td>Cheaper lighting and effects</td>
+<td>Cheaper lighting and post-processing</td>
 <td>12.3</td>
 </tr>
 <tr>
-<td>Raw frames to the encoder</td>
+<td>Send raw frames to the encoder</td>
 <td>17.7</td>
 </tr>
 </tbody>
 </table></div>
 
-<p>A full 70-second video now takes 2 minutes 19 seconds, down from about 13. Side by side, the average pixel differs by roughly 2 parts in 255.</p>
+<h3>Changing the renderer</h3>
+
+<p>The engine runs in headless Chrome. Without a GPU, Chrome falls back to SwiftShader, a software renderer designed mainly for compatibility. Linux includes another one called llvmpipe, which compiles shaders into vectorized machine code. Two command-line flags, <code>--use-gl=angle --use-angle=gl</code>, were enough to switch to it. Drawing the scene went from about 160 milliseconds to about 20.<sup id="fnref:2"><a class="footnote-ref" href="#fn:2">2</a></sup></p>
+
+<h3>Finding where the time went</h3>
+
+<p>After that switch I measured each stage of a frame. The scene took about 23 milliseconds. Copying the result onto a 2D canvas, drawing captions and encoding a JPEG took about 45. Moving the pixels around had become more expensive than producing them.</p>
+
+<h3>Spending less on shading</h3>
+
+<p>Most surfaces in these scenes are flat, and every point on a flat surface receives the same diffuse light. Computing that light once per corner, a technique known as Gouraud shading, gives nearly the same image for less work. The sun also stays fixed during a shot, so shadows are updated every other frame.</p>
+
+<p>Ambient occlusion and background blur are both soft, low-detail effects, so they are computed at one-third resolution. Together these shading changes raised throughput from 9.8 to 12.3 frames per second.</p>
+
+<p>Some attempts did very little. Merging each character's body parts into single meshes cut the number of draw calls from 234 to 91 per frame and made almost no difference to speed on this machine. Reducing the quality of the glow effect saved less than half a millisecond and looked worse, so I reverted it.</p>
+
+<h3>Sending frames straight to the encoder</h3>
+
+<p>Originally every frame was encoded as a JPEG in the browser and decoded again by ffmpeg. The video encoder ultimately wants raw YUV pixels, so the final shader now produces exactly that. It scales the frame up, places the captions on top and converts the colors in one pass. The caption layer is only redrawn when the word on screen changes.</p>
+
+<p>This was the second largest improvement, taking throughput from 12.3 to 17.7 frames per second.</p>
+
+<h3>Smaller fixes</h3>
+
+<p>Profiling the audio code showed that over five seconds of mixing went to a single line that smoothed a volume curve. Replacing it with a running sum brought the full mix from 6.7 seconds to 0.8. The mix now also runs in the background while frames render.</p>
+
+<p>The pipeline checks what hardware it is running on and adjusts. On a GPU it renders at full resolution. On a CPU it renders the 3D scene at two-thirds resolution and keeps the captions at full resolution, since blurry text is much more noticeable than a slightly soft background.</p>
+
+<h2>Results</h2>
+
+<p>The same 70-second video now renders in 2 minutes 19 seconds. On an M4 MacBook the renderer runs at around 50 frames per second at full quality. The output looks almost identical to the original.</p>
 
 <figure>
 <img src="before-after.jpg" width="1236" height="573" loading="lazy" alt="Two pairs of nearly identical frames, each shown before and after optimization">
@@ -199,36 +159,22 @@ In this town, every lie puts a *duck* on your head. || hook ; danny talk smug he
 </figure>
 
 
-<div class="post-table"><table>
-<thead>
-<tr>
-<th>Ingredient</th>
-<th>Cost</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Animation, music, sound effects, captions</td>
-<td>$0</td>
-</tr>
-<tr>
-<td>Narration</td>
-<td>$0</td>
-</tr>
-<tr>
-<td>Story, if an LLM API writes it</td>
-<td>a few cents</td>
-</tr>
-</tbody>
-</table></div>
+<p>This approach only works when the medium has enough structure to be described in advance. It would be a poor way to make photorealistic footage. But a lot of media has that structure, including explainer videos, product demos and simple animation. In those cases it seems worth asking which parts actually need a model before generating all of it.</p>
 
-<p>Two asterisks, because this is an engineering post. The free voice comes from an unofficial endpoint, so anyone making money from this should pay for a licensed one. And "free compute" means electricity on a machine you already own.</p>
+<div class="footnote">
+<hr />
 
-<h2>What I took away</h2>
+<ol>
+<li id="fn:1">
 
-<p>The expensive way to make something is to treat it as one undifferentiated blob of pixels. The cheap way is to ask what it's made of. These videos are made of a sentence, a timestamp, and a surprising number of boxes.</p>
+<p>About 6,500 input tokens and 2,200 output tokens. Models that reason before answering will use more.&#160;<a class="footnote-backref" href="#fnref:1" title="Jump back to footnote 1 in the text">&#8617;</a></p>
+</li>
+<li id="fn:2">
 
-<p>Also, check your Chrome flags before you write a shader. The flags were worth more than all my shaders combined.</p>
+<p>Chrome only exposes llvmpipe when a display is available, so on a server the pipeline starts a virtual one.&#160;<a class="footnote-backref" href="#fnref:2" title="Jump back to footnote 2 in the text">&#8617;</a></p>
+</li>
+</ol>
+</div>
 
       </article>
     </main>
