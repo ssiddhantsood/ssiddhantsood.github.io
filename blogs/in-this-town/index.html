@@ -29,11 +29,27 @@
       <p class="post-meta"><time datetime="2027-01-02">January 2, 2027</time></p>
       <article class="project-article post">
 
-<p>Suppose you want to make a short animated video automatically. The usual approach today is to describe the video to a generative model and let it produce the frames. This works surprisingly well, but it is expensive, and it spends the same effort on every frame whether or not anything in that frame is hard to draw.</p>
+<p>In late 2026, "in this town" videos were all over TikTok, Instagram Reels and YouTube Shorts. Each one is a short Roblox-style animation that opens with a rule for an imaginary town, followed by a minute or so of that rule playing out. The best known, @larpniverse's "In this town, everybody goes out partying except me," passed 100 million views on TikTok in about a month, and plenty of others reached tens of millions.</p>
 
-<p>For many kinds of video, most of the work is not hard. I wanted to see how far a simpler method could go: use a model only for the parts that need one, and produce everything else with ordinary code. This post describes that method and then how I made it fast.</p>
+<p>I wanted to know how cheaply videos like these could be made automatically. The obvious tool is a video generation model, and that turns out to be expensive.</p>
 
-<p>Here is a video made this way. It took about two and a half minutes to render on a four-core CPU, with no GPU and no paid API calls.</p>
+<h2>What generated video costs</h2>
+
+<p>The cost comes from how much data a video contains. A 70-second vertical video at 1080×1920 and 30 frames per second is 2,100 frames. Each frame has about 2.1 million pixels, so the whole video holds roughly 4.4 billion pixel values. A video model compresses frames into a smaller latent representation and generates them in groups, but it still has to produce every part of every frame, and the bill grows with each second of output.</p>
+
+<p>Google's Gemini API makes this arithmetic explicit. Its Gemini Omni 1.2 Flash model bills <a href="https://aistudio.google.com/docs/pricing">8,688 tokens per second</a> of 1080p video at $12 per million tokens:</p>
+
+<pre><code>70 s × 8,688 tokens/s          = 608,160 tokens
+608,160 × $12 / 1,000,000      = $7.30 per video
+</code></pre>
+
+<p>At 720p the same video costs about $4.90. Google's Veo 3.1, at $0.40 per second with audio, would come to $28. Posting three videos a day with Omni Flash at 1080p works out to more than $650 a month.</p>
+
+<p>Those figures assume every generation is usable, which is optimistic. Omni Flash produces at most 15 seconds per clip, so one story takes at least five clips stitched together. Each clip is a fresh sample from the model. Reference images help, but a character's face, clothes or surroundings can still drift between clips, and text drawn into the scene is often wrong. If half the clips need to be redone, the cost rises by half as well.</p>
+
+<p>For comparison, the script for one of these videos takes a language model around 9,000 tokens in total. That is less than one-sixtieth of the tokens needed to generate the pixels. So I tried a different split: pay a model for the story, and draw the frames with ordinary code.</p>
+
+<p>Here is a video made that way. It took about two and a half minutes to render on a four-core CPU, with no GPU and no paid API calls.</p>
 
 <figure class="post-video">
 <video controls playsinline preload="metadata" width="720" height="1280" poster="poster.jpg" aria-label="Generated story video: In This Town, Someone Must Stay Awake or the Sun Won't Rise">
@@ -45,7 +61,7 @@
 
 <h2>What the video is made of</h2>
 
-<p>I chose the Roblox-style story videos that are common on short-form feeds. They follow a fairly strict format. A narrator states an impossible rule, such as "In this town, someone must stay awake all night," and the next minute plays out its consequences.</p>
+<p>These videos follow a fairly strict format, which is what makes the approach practical.</p>
 
 <p>If you break one of these videos into parts, you get roughly the following:</p>
 
